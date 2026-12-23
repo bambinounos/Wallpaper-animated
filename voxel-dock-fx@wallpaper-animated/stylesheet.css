@@ -1,0 +1,75 @@
+/* ==========================================================================
+ * Voxel Dock FX & Glass Capsule — Native GNOME Shell 50 Stylesheet
+ * ========================================================================== */
+
+.voxel-fx-cube {
+    border-radius: 2px;
+}
+
+.voxel-fx-reticle {
+    background-color: rgba(56, 189, 248, 0.05);
+    border-radius: 12px;
+}
+
+/* Floating Glass Capsule Dock Styling (compatible with Ubuntu Dock / Dash to Dock + Blur my Shell) */
+#dashtodockContainer.voxel-glass-capsule.bottom #dash .dash-background.voxel-glass-bg {
+    background-color: rgba(11, 16, 25, 0.54);
+    border: 1px solid rgba(130, 210, 255, 0.28);
+    border-radius: 26px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    margin-bottom: 10px;
+}
+
+#dashtodockContainer.voxel-glass-capsule.top #dash .dash-background.voxel-glass-bg {
+    background-color: rgba(11, 16, 25, 0.54);
+    border: 1px solid rgba(130, 210, 255, 0.28);
+    border-radius: 26px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    margin-top: 10px;
+}
+
+#dashtodockContainer.voxel-glass-capsule.left #dash .dash-background.voxel-glass-bg,
+#dashtodockContainer.voxel-glass-capsule.right #dash .dash-background.voxel-glass-bg {
+    background-color: rgba(11, 16, 25, 0.54);
+    border: 1px solid rgba(130, 210, 255, 0.28);
+    border-radius: 26px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    margin-left: 8px;
+    margin-right: 8px;
+}
+
+#dashtodockContainer.voxel-glass-capsule #dash #dashtodockDashContainer {
+    padding-left: 12px;
+    padding-right: 12px;
+}
+
+#dashtodockContainer.voxel-glass-capsule #dash .dash-separator {
+    background-color: rgba(130, 210, 255, 0.22);
+    width: 1px;
+}
+
+/* Subtle glass tile highlight on focused & hovered icons */
+#dashtodockContainer.voxel-glass-capsule #dash .dash-item-container .app-well-app:hover .overview-icon,
+#dashtodockContainer.voxel-glass-capsule #dash .dash-item-container .show-apps:hover .overview-icon,
+#dashtodockContainer.voxel-glass-capsule #dash .dash-item-container .overview-tile:hover .overview-icon {
+    background-color: rgba(56, 189, 248, 0.16);
+    border-radius: 16px;
+}
+
+#dashtodockContainer.voxel-glass-capsule #dash .dash-item-container .app-well-app.focused .overview-icon,
+#dashtodockContainer.voxel-glass-capsule #dash .dash-item-container .overview-tile.focused .overview-icon {
+    background-color: rgba(56, 189, 248, 0.13);
+    border: 1px solid rgba(125, 211, 252, 0.30);
+    border-radius: 16px;
+}
+
+/* Crisp floating tooltip pill above dock icons */
+.dash-label {
+    background-color: rgba(11, 16, 26, 0.88);
+    border: 1px solid rgba(130, 210, 255, 0.30);
+    border-radius: 12px;
+    color: #f0f6fc;
+    font-weight: 600;
+    padding: 5px 12px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.38);
+}

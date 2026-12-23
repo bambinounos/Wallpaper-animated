@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.voxel-dock-fx" path="/org/gnome/shell/extensions/voxel-dock-fx/">
+    <key name="voxel-count" type="i">
+      <default>22</default>
+      <range min="8" max="48"/>
+      <summary>Cantidad de micro-voxels por desintegración</summary>
+      <description>Número de partículas cúbicas generadas cuando el cursor abandona un ícono de la barra flotante.</description>
+    </key>
+
+    <key name="duration-ms" type="i">
+      <default>440</default>
+      <range min="180" max="1200"/>
+      <summary>Duración de la animación (ms)</summary>
+      <description>Tiempo en milisegundos que tardan los voxels en dispersarse y evaporarse.</description>
+    </key>
+
+    <key name="spread-radius" type="i">
+      <default>52</default>
+      <range min="20" max="140"/>
+      <summary>Radio de dispersión (px)</summary>
+      <description>Alcance radial máximo en píxeles de la nube de voxels.</description>
+    </key>
+
+    <key name="upward-drift" type="i">
+      <default>34</default>
+      <range min="0" max="120"/>
+      <summary>Deriva ascendente digital (px)</summary>
+      <description>Elevación vertical adicional al evaporarse los voxels.</description>
+    </key>
+
+    <key name="cooldown-ms" type="i">
+      <default>120</default>
+      <range min="30" max="600"/>
+      <summary>Enfriamiento por ícono (ms)</summary>
+      <description>Tiempo mínimo entre estallidos consecutivos del mismo ícono para mantener máxima fluidez.</description>
+    </key>
+
+    <key name="color-mode" type="s">
+      <default>"adaptive"</default>
+      <summary>Modo de color de los voxels</summary>
+      <description>adaptive: extrae colores reales del ícono con acentos cian; cyan: paleta cian cuántico puro; aurora: paleta cian-índigo-violeta.</description>
+    </key>
+
+    <key name="hover-magnification" type="b">
+      <default>true</default>
+      <summary>Elevación magnética al pasar el cursor</summary>
+      <description>Aplica elevación suave y escala elástica al entrar el cursor en un ícono del dock.</description>
+    </key>
+
+    <key name="glass-capsule-dock" type="b">
+      <default>true</default>
+      <summary>Estilo cápsula de cristal para la barra flotante</summary>
+      <description>Estiliza la barra flotante inferior con borde especular de cristal, margen flotante e indicadores luminosos.</description>
+    </key>
+
+    <key name="top-bar-voxels" type="b">
+      <default>false</default>
+      <summary>Activar micro-voxels también en botones de la barra superior</summary>
+      <description>Si está activo, los indicadores de la barra superior también emiten una versión sutil del efecto voxel al salir el cursor.</description>
+    </key>
+
+    <key name="live-wallpaper-enabled" type="b">
+      <default>true</default>
+      <summary>Fondo animado por GPU (GLSL en tiempo real)</summary>
+      <description>Renderiza un fondo procedural animado e interactivo acelerado por GPU directamente en el compositor de GNOME.</description>
+    </key>
+
+    <key name="wallpaper-preset" type="s">
+      <default>"quantum-topography"</default>
+      <summary>Estilo visual del fondo animado</summary>
+      <description>quantum-topography: Ondas topográficas con pulsos de luz y voxels 3D; cyber-horizon: Grilla arquitectónica en perspectiva; silk-aurora: Aurora oscura minimalista.</description>
+    </key>
+
+    <key name="wallpaper-speed" type="d">
+      <default>1.0</default>
+      <range min="0.2" max="3.0"/>
+      <summary>Velocidad de movimiento del fondo</summary>
+      <description>Multiplicador de velocidad de las ondas, pulsos luminosos y voxels flotantes.</description>
+    </key>
+
+    <key name="wallpaper-intensity" type="d">
+      <default>1.1</default>
+      <range min="0.3" max="2.0"/>
+      <summary>Intensidad luminosa del fondo</summary>
+      <description>Multiplicador de brillo para auroras, líneas topográficas, voxels y ondas de choque.</description>
+    </key>
+
+    <key name="wallpaper-interactive" type="b">
+      <default>true</default>
+      <summary>Efectos interactivos con cursor y barra flotante</summary>
+      <description>Activa paralaje 3D con el ratón, iluminación magnética de la grilla y ondas expansivas sincronizadas con los íconos del dock.</description>
+    </key>
+
+    <key name="wallpaper-smart-pause" type="b">
+      <default>true</default>
+      <summary>Pausa inteligente en pantalla completa</summary>
+      <description>Pausa automáticamente el renderizado del shader cuando hay una aplicación en pantalla completa para ahorrar energía.</description>
+    </key>
+  </schema>
+</schemalist>

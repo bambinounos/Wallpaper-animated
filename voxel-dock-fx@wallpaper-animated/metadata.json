@@ -1,0 +1,13 @@
+{
+  "uuid": "voxel-dock-fx@wallpaper-animated",
+  "name": "Voxel Dock FX & Glass Capsule",
+  "description": "Fondo animado e interactivo por GPU (GLSL), desintegración digital en micro-voxels con ondas sincronizadas y cápsula de cristal esmerilado para GNOME 50.",
+  "shell-version": [
+    "48",
+    "49",
+    "50"
+  ],
+  "settings-schema": "org.gnome.shell.extensions.voxel-dock-fx",
+  "url": "https://github.com/bambinounos/Wallpaper-animated",
+  "version": 2
+}
