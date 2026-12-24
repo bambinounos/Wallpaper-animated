@@ -1,5 +1,6 @@
 import Clutter from 'gi://Clutter';
 import Cogl from 'gi://Cogl';
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
@@ -9,6 +10,8 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 const USE_CLUTTER_SHADER_EFFECT = !Shell.GLSLEffect;
+const IDLE_CURSOR_COAST_US = 4000000; // 4s without pointer motion -> coast at <=20 FPS
+const OCCLUSION_AREA_RATIO = 0.86;
 
 const FRAGMENT_DECLARATIONS = `
 uniform float uTime;
@@ -370,26 +373,45 @@ export class LiveWallpaperManager {
         this._settings = settings;
         this._surfaces = [];
         this._signals = [];
-        this._timeline = null;
-        this._timelineFrameId = 0;
+        this._frameTimerId = 0;
+        this._currentIntervalMs = 0;
+        this._evalDebounceId = 0;
+
         this._startTimeUs = GLib.get_monotonic_time();
-        this._isPaused = false;
+        this._lastTickUs = this._startTimeUs;
+        this._lastPointerX = -1;
+        this._lastPointerY = -1;
+        this._lastPointerMoveUs = this._startTimeUs;
+
+        this._onBattery = false;
+        this._upowerProxy = null;
+        this._upowerSignalId = 0;
+        this._cancellable = new Gio.Cancellable();
+
+        this._initUPowerMonitor();
 
         this._connect(Main.layoutManager, 'monitors-changed', () => {
             this._rebuildSurfaces();
+            this._schedulePauseEvaluation();
         });
 
-        this._connect(global.display, 'in-fullscreen-changed', () => {
-            this._evaluatePauseState();
-        });
+        // Window & workspace occlusion signals
+        this._connect(global.display, 'in-fullscreen-changed', () => this._schedulePauseEvaluation());
+        this._connect(global.display, 'restacked', () => this._schedulePauseEvaluation());
+
+        if (global.window_manager) {
+            for (const sig of ['switch-workspace', 'minimize', 'unminimize', 'size-changed', 'map', 'destroy']) {
+                this._connect(global.window_manager, sig, () => this._schedulePauseEvaluation());
+            }
+        }
 
         if (Main.overview) {
-            this._connect(Main.overview, 'showing', () => this._evaluatePauseState());
-            this._connect(Main.overview, 'hidden', () => this._evaluatePauseState());
+            this._connect(Main.overview, 'showing', () => this._schedulePauseEvaluation());
+            this._connect(Main.overview, 'hidden', () => this._schedulePauseEvaluation());
         }
 
         if (Main.screenShield) {
-            this._connect(Main.screenShield, 'active-changed', () => this._evaluatePauseState());
+            this._connect(Main.screenShield, 'active-changed', () => this._schedulePauseEvaluation());
         }
 
         // Non-intrusive desktop click ripple observer (never consumes events)
@@ -406,16 +428,38 @@ export class LiveWallpaperManager {
             'wallpaper-speed',
             'wallpaper-intensity',
             'wallpaper-interactive',
+            'wallpaper-pause-on-battery',
+            'wallpaper-pause-maximized',
+            'wallpaper-primary-only',
+            'wallpaper-fps',
             'wallpaper-smart-pause',
         ]) {
-            this._connect(this._settings, `changed::${key}`, () => this._onSettingsChanged());
+            this._connect(this._settings, `changed::${key}`, () => this._onSettingsChanged(key));
         }
 
-        this._onSettingsChanged();
+        this._onSettingsChanged('init');
     }
 
     destroy() {
-        this._stopTimeline();
+        this._cancellable?.cancel();
+        this._cancellable = null;
+
+        if (this._upowerProxy && this._upowerSignalId) {
+            try {
+                this._upowerProxy.disconnect(this._upowerSignalId);
+            } catch (_e) {
+                // Ignore
+            }
+        }
+        this._upowerSignalId = 0;
+        this._upowerProxy = null;
+
+        if (this._evalDebounceId) {
+            GLib.source_remove(this._evalDebounceId);
+            this._evalDebounceId = 0;
+        }
+
+        this._stopFrameLoop();
         this._destroySurfaces();
 
         for (const {obj, id} of this._signals) {
@@ -429,8 +473,66 @@ export class LiveWallpaperManager {
         this._settings = null;
     }
 
-    triggerShockwave(stageX, stageY, rgbTuple = [56, 189, 248]) {
+    _initUPowerMonitor() {
+        Gio.DBusProxy.new_for_bus(
+            Gio.BusType.SYSTEM,
+            Gio.DBusProxyFlags.GET_INVALIDATED_PROPERTIES,
+            null,
+            'org.freedesktop.UPower',
+            '/org/freedesktop/UPower',
+            'org.freedesktop.UPower',
+            this._cancellable,
+            (_source, res) => {
+                try {
+                    const proxy = Gio.DBusProxy.new_for_bus_finish(res);
+                    if (!this._settings)
+                        return;
+
+                    this._upowerProxy = proxy;
+                    const syncBattery = () => {
+                        const v = proxy.get_cached_property('OnBattery');
+                        const onBat = v ? v.get_boolean() : false;
+                        if (this._onBattery !== onBat) {
+                            this._onBattery = onBat;
+                            this._onPowerSourceChanged();
+                        }
+                    };
+
+                    this._upowerSignalId = proxy.connect('g-properties-changed', () => {
+                        syncBattery();
+                    });
+                    syncBattery();
+                } catch (_err) {
+                    // System without UPower daemon: default to AC behavior
+                }
+            }
+        );
+    }
+
+    _shouldDisableSurfaces() {
         if (!this._settings?.get_boolean('live-wallpaper-enabled'))
+            return true;
+        if (this._settings.get_boolean('wallpaper-pause-on-battery') && this._onBattery)
+            return true;
+        return false;
+    }
+
+    _onPowerSourceChanged() {
+        if (!this._settings)
+            return;
+
+        if (this._shouldDisableSurfaces()) {
+            // Free 100% of GPU offscreen FBOs & stop all shader wakeups while on battery
+            this._stopFrameLoop();
+            this._destroySurfaces();
+        } else {
+            this._rebuildSurfaces();
+            this._evaluatePauseState();
+        }
+    }
+
+    triggerShockwave(stageX, stageY, rgbTuple = [56, 189, 248]) {
+        if (this._shouldDisableSurfaces() || this._surfaces.length === 0)
             return;
         if (!this._settings?.get_boolean('wallpaper-interactive'))
             return;
@@ -441,18 +543,25 @@ export class LiveWallpaperManager {
             Math.max(0, Math.min(1, (rgbTuple[2] ?? 248) / 255)),
         ];
 
+        const nowUs = GLib.get_monotonic_time();
+        this._lastPointerMoveUs = nowUs;
+
         for (const surf of this._surfaces) {
+            if (surf.occluded)
+                continue;
             const {monitor, state} = surf;
             if (stageX >= monitor.x - 40 && stageX <= monitor.x + monitor.width + 40 &&
                 stageY >= monitor.y - 40 && stageY <= monitor.y + monitor.height + 40) {
                 state.shockX = Math.max(0.0, Math.min(1.0, (stageX - monitor.x) / Math.max(1, monitor.width)));
                 state.shockY = Math.max(0.0, Math.min(1.0, (stageY - monitor.y) / Math.max(1, monitor.height)));
-                state.shockStartUs = GLib.get_monotonic_time();
+                state.shockStartUs = nowUs;
                 state.shockTime = 0.001;
                 state.shockColor = normColor;
                 surf.effect.queue_repaint();
             }
         }
+
+        this._evaluatePauseState();
     }
 
     _connect(obj, signal, callback) {
@@ -463,7 +572,7 @@ export class LiveWallpaperManager {
     }
 
     _onStagePrimaryClick(event) {
-        if (!this._settings?.get_boolean('live-wallpaper-enabled') ||
+        if (this._shouldDisableSurfaces() ||
             !this._settings?.get_boolean('wallpaper-interactive') ||
             Main.overview?.visible)
             return;
@@ -473,7 +582,6 @@ export class LiveWallpaperManager {
         if (!picked)
             return;
 
-        // Only emit desktop click wave if clicking directly on desktop background / DING desktop icons window
         const isBackgroundActor = picked instanceof Meta.BackgroundActor ||
             picked === Main.layoutManager._backgroundGroup ||
             picked === global.stage;
@@ -485,19 +593,23 @@ export class LiveWallpaperManager {
             this.triggerShockwave(x, y, [56, 189, 248]);
     }
 
-    _onSettingsChanged() {
+    _onSettingsChanged(changedKey) {
         if (!this._settings)
             return;
 
-        const enabled = this._settings.get_boolean('live-wallpaper-enabled');
-        if (!enabled) {
-            this._stopTimeline();
+        if (this._shouldDisableSurfaces()) {
+            this._stopFrameLoop();
             this._destroySurfaces();
             return;
         }
 
-        if (this._surfaces.length === 0)
+        if (this._surfaces.length === 0 || changedKey === 'wallpaper-primary-only') {
             this._rebuildSurfaces();
+        }
+
+        if (changedKey === 'wallpaper-fps' && this._frameTimerId) {
+            this._stopFrameLoop();
+        }
 
         this._syncStaticUniforms();
         this._evaluatePauseState();
@@ -515,20 +627,28 @@ export class LiveWallpaperManager {
             surf.state.speed = speed;
             surf.state.intensity = intensity;
             surf.state.interactive = interactive;
-            surf.effect.queue_repaint();
+            if (!surf.occluded)
+                surf.effect.queue_repaint();
         }
     }
 
     _rebuildSurfaces() {
         this._destroySurfaces();
 
-        if (!this._settings?.get_boolean('live-wallpaper-enabled'))
+        if (this._shouldDisableSurfaces())
             return;
 
         const bgGroup = Main.layoutManager?._backgroundGroup;
-        const monitors = Main.layoutManager?.monitors ?? [];
-        if (!bgGroup || monitors.length === 0)
+        const allMonitors = Main.layoutManager?.monitors ?? [];
+        if (!bgGroup || allMonitors.length === 0)
             return;
+
+        const primaryOnly = this._settings.get_boolean('wallpaper-primary-only');
+        const primaryIndex = Main.layoutManager.primaryIndex ?? 0;
+        const targetMonitors = primaryOnly
+            ? allMonitors.filter(m => m.index === primaryIndex)
+            : allMonitors;
+        const monitors = targetMonitors.length > 0 ? targetMonitors : [allMonitors[0]];
 
         const presetIdx = PRESET_TO_INDEX[this._settings.get_string('wallpaper-preset')] ?? 0.0;
         const speed = this._settings.get_double('wallpaper-speed');
@@ -571,7 +691,7 @@ export class LiveWallpaperManager {
             actor.add_effect_with_name('voxel-live-wallpaper-shader', effect);
 
             bgGroup.add_child(actor);
-            this._surfaces.push({monitor, actor, effect, state});
+            this._surfaces.push({monitor, actor, effect, state, occluded: false});
         }
     }
 
@@ -587,75 +707,161 @@ export class LiveWallpaperManager {
         this._surfaces = [];
     }
 
+    _schedulePauseEvaluation() {
+        if (this._evalDebounceId || !this._settings)
+            return;
+
+        this._evalDebounceId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 110, () => {
+            this._evalDebounceId = 0;
+            this._evaluatePauseState();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _isMonitorOccluded(monitorIndex) {
+        if (!this._settings)
+            return false;
+
+        if (Main.overview?.visible)
+            return false;
+
+        if (this._settings.get_boolean('wallpaper-smart-pause') &&
+            global.display.get_monitor_in_fullscreen(monitorIndex)) {
+            return true;
+        }
+
+        if (!this._settings.get_boolean('wallpaper-pause-maximized'))
+            return false;
+
+        const activeWs = global.workspace_manager?.get_active_workspace?.();
+        if (!activeWs)
+            return false;
+
+        const workArea = Main.layoutManager.getWorkAreaForMonitor(monitorIndex);
+        const workAreaPixels = Math.max(1, workArea.width * workArea.height);
+
+        const windows = activeWs.list_windows();
+        for (const win of windows) {
+            if (!win || win.minimized)
+                continue;
+            if (win.get_monitor() !== monitorIndex)
+                continue;
+            if (win.get_window_type() !== Meta.WindowType.NORMAL)
+                continue;
+            if (win.showing_on_its_workspace && !win.showing_on_its_workspace())
+                continue;
+
+            const isMax = win.is_maximized
+                ? win.is_maximized()
+                : (win.get_maximized?.() === Meta.MaximizeFlags.BOTH);
+            if (isMax || win.fullscreen)
+                return true;
+
+            const rect = win.get_frame_rect();
+            if (rect.width * rect.height >= workAreaPixels * OCCLUSION_AREA_RATIO)
+                return true;
+        }
+
+        return false;
+    }
+
     _evaluatePauseState() {
-        if (!this._settings?.get_boolean('live-wallpaper-enabled') || this._surfaces.length === 0) {
-            this._stopTimeline();
+        if (this._shouldDisableSurfaces() || this._surfaces.length === 0) {
+            this._stopFrameLoop();
             return;
         }
 
-        const locked = Boolean(Main.screenShield?.active);
-        let allFullscreen = false;
-
-        if (this._settings.get_boolean('wallpaper-smart-pause') && !Main.overview?.visible) {
-            const monitors = Main.layoutManager?.monitors ?? [];
-            if (monitors.length > 0) {
-                allFullscreen = monitors.every(m =>
-                    global.display.get_monitor_in_fullscreen(m.index)
-                );
-            }
+        if (Main.screenShield?.active) {
+            this._stopFrameLoop();
+            return;
         }
 
-        this._isPaused = locked || allFullscreen;
-        if (this._isPaused)
-            this._stopTimeline();
+        let anyVisibleSurface = false;
+        for (const surf of this._surfaces) {
+            surf.occluded = this._isMonitorOccluded(surf.monitor.index);
+            if (!surf.occluded)
+                anyVisibleSurface = true;
+        }
+
+        if (!anyVisibleSurface)
+            this._stopFrameLoop();
         else
-            this._ensureTimeline();
+            this._ensureFrameLoop();
     }
 
-    _ensureTimeline() {
-        if (this._timeline)
-            return;
+    _computeTargetIntervalMs(nowUs) {
+        const configuredFps = Math.max(15, Math.min(120, this._settings?.get_int('wallpaper-fps') ?? 30));
+        const hasActiveShock = this._surfaces.some(s => !s.occluded && s.state.shockStartUs > 0);
+        const pointerRecentlyMoved = (nowUs - this._lastPointerMoveUs) < IDLE_CURSOR_COAST_US;
 
-        this._timeline = new Clutter.Timeline({
-            actor: global.stage,
-            duration: 10000,
-            repeat_count: -1,
-        });
+        const effectiveFps = (hasActiveShock || pointerRecentlyMoved)
+            ? configuredFps
+            : Math.min(configuredFps, 20);
 
-        this._timelineFrameId = this._timeline.connect('new-frame', timeline => {
-            const dtSec = Math.min(0.1, Math.max(0.001, timeline.get_delta() / 1000.0));
-            this._onFrameTick(dtSec);
-        });
-
-        this._timeline.start();
+        return Math.max(8, Math.round(1000 / effectiveFps));
     }
 
-    _stopTimeline() {
-        if (!this._timeline)
-            return;
-        try {
-            if (this._timelineFrameId)
-                this._timeline.disconnect(this._timelineFrameId);
-            this._timeline.stop();
-        } catch (_e) {
-            // Ignore disposal errors
-        }
-        this._timelineFrameId = 0;
-        this._timeline = null;
-    }
-
-    _onFrameTick(dtSec) {
-        if (this._surfaces.length === 0)
-            return;
-
+    _ensureFrameLoop() {
         const nowUs = GLib.get_monotonic_time();
+        const desiredIntervalMs = this._computeTargetIntervalMs(nowUs);
+
+        if (this._frameTimerId && this._currentIntervalMs === desiredIntervalMs)
+            return;
+
+        this._stopFrameLoop();
+        this._currentIntervalMs = desiredIntervalMs;
+        this._lastTickUs = nowUs;
+
+        this._frameTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, desiredIntervalMs, () => {
+            if (!this._settings || this._surfaces.length === 0) {
+                this._frameTimerId = 0;
+                this._currentIntervalMs = 0;
+                return GLib.SOURCE_REMOVE;
+            }
+
+            const tickUs = GLib.get_monotonic_time();
+            const dtSec = Math.min(0.12, Math.max(0.004, (tickUs - this._lastTickUs) / 1000000.0));
+            this._lastTickUs = tickUs;
+
+            this._onFrameTick(tickUs, dtSec);
+
+            const nextIntervalMs = this._computeTargetIntervalMs(tickUs);
+            if (nextIntervalMs !== this._currentIntervalMs) {
+                this._frameTimerId = 0;
+                this._currentIntervalMs = 0;
+                this._ensureFrameLoop();
+                return GLib.SOURCE_REMOVE;
+            }
+
+            return GLib.SOURCE_CONTINUE;
+        });
+    }
+
+    _stopFrameLoop() {
+        if (this._frameTimerId) {
+            GLib.source_remove(this._frameTimerId);
+            this._frameTimerId = 0;
+        }
+        this._currentIntervalMs = 0;
+    }
+
+    _onFrameTick(nowUs, dtSec) {
         const elapsedSec = ((nowUs - this._startTimeUs) / 1000000.0) % 7200.0;
         const [ptrStageX, ptrStageY] = global.get_pointer();
+
+        if (ptrStageX !== this._lastPointerX || ptrStageY !== this._lastPointerY) {
+            this._lastPointerX = ptrStageX;
+            this._lastPointerY = ptrStageY;
+            this._lastPointerMoveUs = nowUs;
+        }
+
         const interactive = this._settings?.get_boolean('wallpaper-interactive') ?? true;
-        // Exponential smoothing (~10 Hz responsiveness) so cursor parallax feels liquid
         const smoothAlpha = 1.0 - Math.exp(-dtSec * 8.5);
 
         for (const surf of this._surfaces) {
+            if (surf.occluded)
+                continue;
+
             const {monitor, effect, state} = surf;
             state.time = elapsedSec;
 

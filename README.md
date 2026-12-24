@@ -19,9 +19,11 @@ Diseñada con arquitectura cero-CPU sobre `Clutter`, `Cogl` y `St`, sin procesos
   * **Paralaje 3D fluido** al desplazar el puntero del ratón.
   * **Campo magnético bajo el cursor** que revela la micro-grilla de ingeniería, deflecta suavemente las ondas cercanas e ilumina los voxels próximos.
   * **Ondas de choque sincronizadas:** Al salir el cursor de cualquier ícono de la barra flotante (o al hacer clic sobre el escritorio vacío), un doble anillo expansivo coloreado recorre y deforma las ondas del fondo.
-* **Refracción en vivo y eficiencia energética:**
+* **Refracción en vivo y arquitectura *Battery-Smart* (v3):**
   * Corre directamente en `_backgroundGroup` del compositor, por lo que *Blur my Shell* desenfoca el movimiento en tiempo real bajo la barra superior y el dock flotante sin afectar los iconos del escritorio ni el menú contextual.
-  * **Pausa inteligente automática** (`0%` carga GPU) cuando hay aplicaciones en pantalla completa o la sesión está bloqueada.
+  * **Auto-apagado en batería (`UPower`, `0 W` en descarga):** Al desconectar el cargador, destruye automáticamente las superficies y *framebuffers* GLSL de la GPU (mostrando el fondo 4K oscuro a juego sin consumo continuo y conservando al 100% la barra de cristal y los voxels de íconos) y los restaura al instante al volver a conectar corriente.
+  * **Pausa detrás de ventanas maximizadas o pantalla completa (`0%` GPU):** Detiene el bucle de renderizado cuando una ventana maximizada o mosaico (>86% del área) cubre el escritorio activo.
+  * **Aislamiento de pantalla principal y FPS adaptativos (`30 → 20 FPS`):** Por defecto anima solo el monitor principal (evitando carga de codificación CPU en monitores externos USB/DisplayLink) y reduce la tasa a `20 FPS` tras 4 segundos sin mover el ratón.
 
 ### 2. Barra Flotante con Desintegración Voxel (`extension.js` + `iconPalette.js`)
 * **Elevación magnética (`1.18x`)** con curva elástica `EASE_OUT_BACK` al posar el cursor sobre un ícono.

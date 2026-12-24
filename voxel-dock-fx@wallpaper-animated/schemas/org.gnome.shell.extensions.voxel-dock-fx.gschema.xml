@@ -92,6 +92,31 @@
       <description>Activa paralaje 3D con el ratón, iluminación magnética de la grilla y ondas expansivas sincronizadas con los íconos del dock.</description>
     </key>
 
+    <key name="wallpaper-pause-on-battery" type="b">
+      <default>true</default>
+      <summary>Apagar fondo animado automáticamente en batería</summary>
+      <description>Desactiva el shader GLSL y libera texturas de GPU al desconectar el cargador (0 W de impacto en batería), manteniendo activos los voxels y la barra de cristal.</description>
+    </key>
+
+    <key name="wallpaper-pause-maximized" type="b">
+      <default>true</default>
+      <summary>Pausar cuando una ventana maximizada cubre el escritorio</summary>
+      <description>Detiene el ciclo de renderizado mientras trabajas en aplicaciones maximizadas o a pantalla dividida completa, reanudándolo al ver el escritorio.</description>
+    </key>
+
+    <key name="wallpaper-primary-only" type="b">
+      <default>true</default>
+      <summary>Animar únicamente la pantalla principal</summary>
+      <description>Evita renderizar el shader en monitores secundarios HDMI o adaptadores USB (DisplayLink/msdisp), reduciendo drásticamente el uso de CPU y GPU.</description>
+    </key>
+
+    <key name="wallpaper-fps" type="i">
+      <default>30</default>
+      <range min="15" max="120"/>
+      <summary>Límite de fotogramas por segundo (FPS)</summary>
+      <description>Frecuencia máxima de actualización del fondo animado (con reducción adaptativa cuando el ratón está en reposo).</description>
+    </key>
+
     <key name="wallpaper-smart-pause" type="b">
       <default>true</default>
       <summary>Pausa inteligente en pantalla completa</summary>

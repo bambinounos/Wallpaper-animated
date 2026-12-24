@@ -7,10 +7,10 @@ import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/ex
 export default class VoxelDockFxPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
         const settings = this.getSettings();
-        window.set_default_size(600, 660);
+        window.set_default_size(620, 720);
 
         // =====================================================================
-        // PAGE 1: Live GPU GLSL Animated & Interactive Wallpaper
+        // PAGE 1: Live GPU GLSL Animated & Battery-Smart Wallpaper
         // =====================================================================
         const wallpaperPage = new Adw.PreferencesPage({
             title: 'Fondo Animado GPU',
@@ -20,7 +20,7 @@ export default class VoxelDockFxPreferences extends ExtensionPreferences {
 
         const wpMainGroup = new Adw.PreferencesGroup({
             title: 'Motor GLSL en Tiempo Real',
-            description: 'Renderizado procedural nativo en GPU a resolución completa, con refracción en vivo bajo el cristal de las barras.',
+            description: 'Renderizado procedural nativo en GPU con refracción en vivo bajo el cristal de las barras.',
         });
         wallpaperPage.add(wpMainGroup);
 
@@ -67,24 +67,53 @@ export default class VoxelDockFxPreferences extends ExtensionPreferences {
             0.30, 2.00, 0.10, 2
         ));
 
-        const wpInteractGroup = new Adw.PreferencesGroup({
-            title: 'Interactividad y Eficiencia Energética',
-            description: 'Respuesta física al puntero, clics en escritorio y explosiones de la barra flotante.',
-        });
-        wallpaperPage.add(wpInteractGroup);
-
-        wpInteractGroup.add(this._createSwitchRow(
+        wpMainGroup.add(this._createSwitchRow(
             settings,
             'wallpaper-interactive',
             'Efectos Interactivos con Cursor y Barra Flotante',
-            'Paralaje 3D, iluminación magnética bajo el cursor y ondas expansivas al dejar un ícono o hacer clic en el fondo'
+            'Paralaje 3D, iluminación magnética bajo el cursor y ondas expansivas sincronizadas'
         ));
 
-        wpInteractGroup.add(this._createSwitchRow(
+        const wpPowerGroup = new Adw.PreferencesGroup({
+            title: 'Ahorro Inteligente de Batería (Battery-Smart)',
+            description: 'Elimina el consumo energético en batería, detrás de ventanas abiertas y en monitores externos.',
+        });
+        wallpaperPage.add(wpPowerGroup);
+
+        wpPowerGroup.add(this._createSwitchRow(
+            settings,
+            'wallpaper-pause-on-battery',
+            'Auto-Apagar en Batería (0 W de descarga)',
+            'Libera el shader de GPU al desconectar el cargador, conservando el fondo 4K oscuro y los voxels del dock'
+        ));
+
+        wpPowerGroup.add(this._createSwitchRow(
+            settings,
+            'wallpaper-pause-maximized',
+            'Pausar detrás de Ventanas Maximizadas',
+            'Detiene los ciclos de GPU cuando una ventana maximizada cubre el escritorio activo'
+        ));
+
+        wpPowerGroup.add(this._createSwitchRow(
+            settings,
+            'wallpaper-primary-only',
+            'Animar Solo la Pantalla Principal',
+            'Evita carga extra en monitores externos HDMI o adaptadores USB (DisplayLink / msdisp)'
+        ));
+
+        wpPowerGroup.add(this._createSpinRow(
+            settings,
+            'wallpaper-fps',
+            'Límite de Fotogramas (FPS)',
+            'Frecuencia máxima en corriente (baja sola a 20 FPS tras 4 s sin mover el ratón)',
+            15, 120, 5
+        ));
+
+        wpPowerGroup.add(this._createSwitchRow(
             settings,
             'wallpaper-smart-pause',
-            'Pausa Inteligente en Pantalla Completa',
-            'Detiene los ciclos de GPU automáticamente cuando usas aplicaciones a pantalla completa o bloqueas el equipo'
+            'Pausar en Pantalla Completa',
+            'Detiene el shader al ver videos o aplicaciones en modo pantalla completa'
         ));
 
         // =====================================================================
@@ -98,7 +127,7 @@ export default class VoxelDockFxPreferences extends ExtensionPreferences {
 
         const physicsGroup = new Adw.PreferencesGroup({
             title: 'Física de Desintegración Voxel',
-            description: 'Controla el comportamiento de los micro-cubos digitales cuando el cursor abandona un ícono.',
+            description: 'Controla el comportamiento de los micro-cubos digitales cuando el cursor abandona un ícono (0 W en reposo).',
         });
         dockPage.add(physicsGroup);
 
